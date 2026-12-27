@@ -33,6 +33,7 @@ env:
   WATCH_PR: "909"
   # Pfade der MQTT-/Reconnect-Logik, deren Upstream-Änderungen gemeldet werden
   WATCH_PATHS_REGEX: '^custom_components/ecoflow_cloud/(api/__init__\.py|sensor\.py|devices/public/stream_[^/]+\.py)$'
+  VERSION_REGEX: '^[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9._-]+)?$'
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
 
 jobs:
@@ -46,10 +47,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OVERRIDE: ${{ inputs.local_version_override }}
         run: |
-          # Maßgeblich ist der neueste Release (das installiert HACS), nicht main.
+          # Eine simulierte Version darf nie dauerhafte Issues erzeugen.
+          if [ -n "$OVERRIDE" ]; then
+            if [ "$DRY_RUN" != "true" ]; then
+              echo "::error::local_version_override ist nur mit dry_run erlaubt"; exit 1
+            fi
+            if [[ ! "$OVERRIDE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::local_version_override muss die Form 1.2.3 haben"; exit 1
+            fi
+          fi
+          # Maßgeblich ist der neueste Release, nicht main. Welche Version
+          # tatsächlich installiert ist, weiß der Workflow nicht.
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [[ ! "${tag#v}" =~ $VERSION_REGEX ]]; then
+            echo "::error::Tag des neuesten Fork-Release ist keine Version"; exit 1
+          fi
           ver=$(gh api "repos/$GITHUB_REPOSITORY/contents/custom_components/ecoflow_cloud/manifest.json?ref=$tag" --jq .content | base64 -d | jq -r .version)
-          if [ -z "$ver" ] || [ "$ver" = "null" ]; then
+          if [[ ! "$ver" =~ $VERSION_REGEX ]]; then
             echo "::error::Manifest-Version von Release $tag nicht lesbar"; exit 1
           fi
           if [ -n "$OVERRIDE" ]; then
@@ -66,6 +80,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag=$(gh release view --repo "$UPSTREAM_REPO" --json tagName --jq .tagName)
+          if [[ ! "${tag#v}" =~ $VERSION_REGEX ]]; then
+            echo "::error::Tag des neuesten Upstream-Release ist keine Version"; exit 1
+          fi
           echo "tag=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "Upstream latest tag: $tag"
 
@@ -118,15 +135,21 @@ jobs:
           LOCAL_BASE: ${{ steps.compare.outputs.local_base }}
         run: |
           # Vergleich muss gelingen, sonst wäre „keine Änderungen" eine ungeprüfte Aussage.
-          all=$(gh api "repos/$UPSTREAM_REPO/compare/v${LOCAL_BASE}...main" --jq '.files[].filename') || {
+          compare=$(gh api "repos/$UPSTREAM_REPO/compare/v${LOCAL_BASE}...main") || {
             echo "::error::Compare v${LOCAL_BASE}...main bei $UPSTREAM_REPO fehlgeschlagen"; exit 1; }
-          count=$(echo "$all" | grep -c . || true)
-          echo "Upstream-Dateien geändert seit v${LOCAL_BASE}: $count"
           # Die Compare-API liefert höchstens 300 Dateien – darüber wäre „keine Änderung" ungeprüft.
-          if [ "$count" -ge 300 ]; then
-            echo "::error::Compare-Liste abgeschnitten (>= 300 Dateien), Ergebnis nicht belastbar"; exit 1
-          fi
-          files=$(echo "$all" | grep -E "$WATCH_PATHS_REGEX" || true)
+          # Dasselbe gilt für eine Antwort mit unerwartetem Aufbau.
+          jq -e '
+            def pfad: type == "string" and length > 0 and (test("[\\r\\n]") | not);
+            .files | type == "array" and length < 300 and all(.[];
+              (.filename | pfad) and (.status | type == "string")
+              and (.status != "renamed" or (.previous_filename | pfad)))
+          ' <<< "$compare" > /dev/null || {
+            echo "::error::Compare-Liste fehlt, ist unvollständig oder abgeschnitten (>= 300 Dateien)"; exit 1; }
+          echo "Upstream-Dateien geändert seit v${LOCAL_BASE}: $(jq '.files | length' <<< "$compare")"
+          # Bei Umbenennungen zählt auch der alte Pfad, sonst bliebe ein Wegzug unbemerkt.
+          all=$(jq -r '.files[] | .filename, (select(.status == "renamed") | .previous_filename)' <<< "$compare")
+          files=$(grep -E "$WATCH_PATHS_REGEX" <<< "$all" | sort -u) || [ $? -eq 1 ]
           if [ -n "$files" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
             {
