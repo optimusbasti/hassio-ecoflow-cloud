@@ -62,7 +62,8 @@ jobs:
           if [[ ! "${tag#v}" =~ $VERSION_REGEX ]]; then
             echo "::error::Tag des neuesten Fork-Release ist keine Version"; exit 1
           fi
-          ver=$(gh api "repos/$GITHUB_REPOSITORY/contents/custom_components/ecoflow_cloud/manifest.json?ref=$tag" --jq .content | base64 -d | jq -r .version)
+          # "+" (Suffix +bts.N) hieße in der Abfrage Leerzeichen; andere Sonderzeichen lässt VERSION_REGEX nicht zu.
+          ver=$(gh api "repos/$GITHUB_REPOSITORY/contents/custom_components/ecoflow_cloud/manifest.json?ref=${tag//+/%2B}" --jq .content | base64 -d | jq -r .version)
           if [[ ! "$ver" =~ $VERSION_REGEX ]]; then
             echo "::error::Manifest-Version von Release $tag nicht lesbar"; exit 1
           fi

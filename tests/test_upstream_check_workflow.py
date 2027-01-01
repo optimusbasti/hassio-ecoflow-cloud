@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -114,6 +115,16 @@ def test_scheduled_run_reads_release(runner: Runner) -> None:
     result = runner.run("local", OVERRIDE="")
     assert result.returncode == 0, result.stdout + result.stderr
     assert runner.output == "tag=v1.7.2-bts909\nversion=1.7.2-bts909\n"
+
+
+@pytest.mark.parametrize("tag", ["v1.7.2-bts909", "v1.7.2+bts.1"])
+def test_release_tag_survives_the_query_string(runner: Runner, tag: str) -> None:
+    runner.release(tag, tag[1:])
+    result = runner.run("local", OVERRIDE="")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (call,) = [call for call in runner.calls if "manifest.json" in call]
+    assert parse_qs(urlsplit(call.split()[1]).query) == {"ref": [tag]}
+    assert runner.output == f"tag={tag}\nversion={tag[1:]}\n"
 
 
 @pytest.mark.parametrize("dry_run", ["false", ""])
