@@ -208,8 +208,9 @@ jobs:
           fi
 
           if [ "$PR_CHANGED" = "true" ]; then
+            # Adresse als Code: Ein Link erzeugt im Upstream-PR einen sichtbaren Rückverweis.
             report "Upstream PR #${WATCH_PR} geändert: ${PR_STATE}" "$(printf '%s\n' \
-              "Der überwachte Upstream-PR https://github.com/${UPSTREAM_REPO}/pull/${WATCH_PR} hat den Status \`${PR_STATE}\` (bekannt war CLOSED, nicht gemergt)." "" "$review")" \
+              "Der überwachte Upstream-PR \`https://github.com/${UPSTREAM_REPO}/pull/${WATCH_PR}\` hat den Status \`${PR_STATE}\` (bekannt war CLOSED, nicht gemergt)." "" "$review")" \
               "Upstream PR #${WATCH_PR} geändert: ${PR_STATE}"
           fi
 

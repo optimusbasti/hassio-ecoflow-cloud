@@ -262,3 +262,26 @@ def test_dry_run_creates_nothing(runner: Runner) -> None:
 def test_existing_issue_is_not_duplicated(runner: Runner) -> None:
     runner.fixture("issues", [{"number": 5}])
     assert _report(runner, "false") == []
+
+
+def test_upstream_pr_is_not_linked(runner: Runner) -> None:
+    # A live link to a pull request leaves a visible backlink upstream.
+    result = runner.run(
+        "Report findings",
+        LOCAL="1.7.2",
+        LOCAL_TAG="v1.7.2-bts909",
+        LOCAL_BASE="1.7.2",
+        UPSTREAM="1.7.2",
+        DRIFT="false",
+        PR_CHANGED="true",
+        PR_STATE="MERGED",
+        PATHS_CHANGED="false",
+        PATHS="",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = "\n".join(runner.calls)
+    url = "https://github.com/tolwi/hassio-ecoflow-cloud/pull/909"
+    assert text.count("issue create") == 1
+    assert f"issue create --repo {FORK} " in text
+    assert text.count(url) == 1
+    assert f"`{url}`" in text
