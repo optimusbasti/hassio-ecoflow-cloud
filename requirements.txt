@@ -1,6 +1,6 @@
 homeassistant>=2024.5.5
 paho_mqtt==2.1.0
-protobuf==6.32.0
+protobuf==6.33.5
 jsonpath-ng>=1.7.0
 
 ruff>=0.14.10
