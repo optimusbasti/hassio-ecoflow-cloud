@@ -100,6 +100,13 @@ def test_dry_run_is_only_off_outside_manual_runs() -> None:
     assert STEPS["local"]["env"]["OVERRIDE"] == "${{ inputs.local_version_override }}"
 
 
+def test_permissions_and_manual_default_stay_minimal() -> None:
+    assert WORKFLOW["permissions"] == {"contents": "read", "issues": "write"}
+    assert all("permissions" not in job for job in WORKFLOW["jobs"].values())
+    # PyYAML reads the bare key "on" as True.
+    assert WORKFLOW[True]["workflow_dispatch"]["inputs"]["dry_run"]["default"] is True
+
+
 # --- productive release and test override ---------------------------------
 
 
